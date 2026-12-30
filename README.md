@@ -146,6 +146,44 @@ itself does not link GTK. It runs only the `sealed-dialog` in its own directory,
 never one found on `PATH`; `SEALED_DIALOG` replaces it. `sealed install` and
 `uninstall` handle both. `sealed update` replaces only `sealed`.
 
+## Download
+
+Each release has `sealed`, `sealed-dialog` and `SHA256SUMS` for Linux x86_64,
+built on Ubuntu 22.04: they need **glibc 2.35 or later**, OpenSSL 3, SQLite
+(`libsqlite3.so.0`) and `curl`; `sealed-dialog` also needs GTK 3.
+
+```sh
+base=https://github.com/javimosch/sealed/releases/latest/download
+curl -fsSLO $base/sealed -O $base/sealed-dialog -O $base/SHA256SUMS
+sha256sum -c SHA256SUMS && chmod +x sealed sealed-dialog && ./sealed install
+```
+
+### Update
+
+```sh
+sealed update --check   # exit 5: the latest release differs from this binary
+sealed update
+```
+
+`update` needs no configuration. It reads `SHA256SUMS` from the latest GitHub
+release, downloads `sealed`, and replaces itself only if the checksum matches and
+the new binary runs; the old one is kept as `sealed.bak`. Releases up to 0.3.2
+cannot do this: download once as above.
+
+- The version is a content hash, so a binary you built yourself always shows an
+  update, even if it is newer than the release.
+- The checksum comes from the same release as the binary. It catches a damaged or
+  swapped download, not a compromised GitHub account or repository.
+- A running daemon keeps the old program until you restart it (then `unlock`).
+- `sealed-dialog` is not updated. Download it again as above when a release
+  changes it.
+- `SEALED_SERVER=https://<host>` takes updates from your own
+  [cli-update-spec](https://github.com/javimosch/cli-update-spec) server instead.
+
+A release is built by [the release workflow](.github/workflows/release.yml),
+which builds twice and compares. To rebuild it yourself, run
+`scripts/release-build.sh` in the container image named there.
+
 ```sh
 ./scripts/demo.sh        # throwaway store, fake secret, includes the limit
 ```
@@ -245,11 +283,13 @@ following the [agent-first CLI specs](https://cli-specs.intrane.fr). With
   run by the author (override with `FEEDBACK_RELAY`, or set it to `off`). Known
   names and credential-like words are masked, but **a short plain-word secret typed
   into a message would get through**. The command prints what it sent;
-- **update**, only with `SEALED_SERVER` set. There is no default or release server.
+- **update**, only when you run `sealed update`: this repository's GitHub releases,
+  or `SEALED_SERVER` if set.
 
 ## Known gaps
 
-- Update has no passive notice, concurrency lock, `VERSION` file or installer.
+- Update has no passive notice (on purpose: nothing connects out unasked), no
+  `VERSION` file, no installer script and no signatures.
 - No `export`, master-key rotation, replication, read-only failover, remote
   approval or MCP server.
 

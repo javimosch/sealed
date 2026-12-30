@@ -1,6 +1,6 @@
 // spec: help-json, guide, feedback, update, install/uninstall, daemon.
 
-func app_version() (v) { v = "0.3.2" }
+func app_version() (v) { v = "0.3.3" }
 
 func help_json() (s) {
     s = "{\"version\":" + json(app_version()) + ",\"output\":\"json\",\"commands\":{" +
@@ -79,7 +79,7 @@ func guide_body() (g) {
             "request waits up to 3 minutes per window, creates new secrets only, and needs a desktop and the sealed-dialog program (GTK 3) installed next to sealed; every window has a Show what I type checkbox, off by default; run it with a timeout of at least 4 minutes",
             "request keeps the value out of chat, not out of reach: the same token can use it with exec, and \"stored\" does not prove a human typed it",
             "unlock --dialog asks for the master password in a desktop window; any program can imitate such a window, so terminal unlock is the more careful choice",
-            "no telemetry: nothing is sent unless you run feedback or configure update"},
+            "no telemetry: sealed connects out only when you run feedback or update"},
         version: app_version(),
         see_also: []string{"sealed help-json", "sealed version"}}
 }
@@ -170,14 +170,55 @@ func run_argv(argv) (code) {
     code = sh_run()
 }
 
-func cmd_update(check_only, force) {
-    server := env("SEALED_SERVER")
-    // no compiled-in default: whoever serves updates to a secret store owns it
-    if server == "" { die(100, "no_update_server", "no update server is configured", []string{"set SEALED_SERVER=https://<your release host>"}) }
+// Without SEALED_SERVER, updates come from this repository's GitHub releases.
+func releases_url() (u) { u = "https://github.com/javimosch/sealed/releases/latest/download" }
+
+// curl, never through a shell; -q ignores ~/.curlrc, redirects stay on https
+func curl_to(url, path) (code) {
+    proto := "=https"
+    if has_prefix(url, "http://127.0.0.1:") { proto = "=http" }
+    code = run_argv([]string{"curl", "-q", "-fsSL", "--proto", proto, "--proto-redir", proto, "--max-time", "60", "-o", path, url})
+}
+
+// the checksum of the asset named exactly "sealed"; "" unless listed once, well formed
+func sums_entry(sums) (sha) {
+    sha = ""
+    found := 0
+    for _, line := range split(sums, "\n") {
+        if len(line) == 72 && substr(line, 64, 72) == "  sealed" {
+            sha = substr(line, 0, 64)
+            found = found + 1
+        }
+    }
+    i := 0
+    while i < len(sha) {
+        if index("0123456789abcdef", substr(sha, i, i + 1)) < 0 { found = 0 }
+        i = i + 1
+    }
+    if found != 1 { sha = "" }
+}
+
+func latest_release() (info) {
+    base := releases_url()
+    // a fixed URL: nothing from outside reaches this shell line
+    code, out, _ := exec("curl -q -fsSL --proto =https --proto-redir =https --max-time 30 " + base + "/SHA256SUMS")
+    if code != 0 { die(100, "update_unreachable", "cannot read " + base + "/SHA256SUMS", []string{}) }
+    sha := sums_entry(out)
+    if sha == "" { die(100, "update_rejected", "SHA256SUMS has no single valid entry for sealed", []string{}) }
+    info = VersionInfo{ok: true, version: substr(sha, 0, 12), download: base + "/sealed", sha256: sha}
+}
+
+func server_release(server) (info) {
     if has_prefix(server, "https://") == false && has_prefix(server, "http://127.0.0.1:") == false { die(80, "invalid_args", "SEALED_SERVER must be https", []string{}) }
     status, body, err := http_get(server + "/version")
     if err != "" || status != 200 || json_valid(body) == false { die(100, "update_unreachable", "cannot read " + server + "/version", []string{}) }
-    info := parse(body, VersionInfo{})
+    info = parse(body, VersionInfo{})
+}
+
+func cmd_update(check_only, force) {
+    server := env("SEALED_SERVER")
+    info := VersionInfo{}
+    if server == "" { info = latest_release() } else { info = server_release(server) }
     mine := self_sha()
     local := substr(mine, 0, 12)
     if info.version == local && force == false { println("{\"ok\":true,\"updated\":false,\"version\":" + json(local) + "}")  return }
@@ -187,11 +228,15 @@ func cmd_update(check_only, force) {
     }
     if len(info.sha256) != 64 || substr(info.sha256, 0, 12) != info.version { die(100, "update_rejected", "the server must publish a full sha256 matching its version", []string{}) }
     url := info.download
-    if has_prefix(url, "/") { url = server + url }
-    if has_prefix(url, server + "/") == false { die(100, "update_rejected", "download URL leaves the update server", []string{}) }
+    if server != "" {
+        if has_prefix(url, "/") { url = server + url }
+        if has_prefix(url, server + "/") == false { die(100, "update_rejected", "download URL leaves the update server", []string{}) }
+    }
     target := sh_self_path()
+    ensure_home()
+    if sh_lock(home_dir() + "/update.lock") != 0 { die(100, "update_rejected", "cannot lock: is another update running?", []string{}) }
     staged := target + ".new-" + to_hex(rand_bytes(4))
-    if run_argv([]string{"curl", "-fsS", "--max-time", "60", "-o", staged, url}) != 0 { remove(staged)  die(100, "update_rejected", "download failed", []string{}) }
+    if curl_to(url, staged) != 0 { remove(staged)  die(100, "update_rejected", "download failed", []string{}) }
     if to_hex(sha256_bytes(read_file_bytes(staged))) != info.sha256 { remove(staged)  die(100, "update_rejected", "sha256 mismatch", []string{}) }
     sh_chmod(staged, 448)
     code, out, _ := exec("'" + replace(staged, "'", "'\\''") + "' version")
@@ -199,6 +244,9 @@ func cmd_update(check_only, force) {
     sh_chmod(staged, 493)
     if run_argv([]string{"cp", "-p", target, target + ".bak"}) != 0 { remove(staged)  die(100, "update_rejected", "cannot write the .bak", []string{}) }
     if run_argv([]string{"mv", "-f", staged, target}) != 0 { remove(staged)  die(100, "update_rejected", "swap failed", []string{}) }
+    if sh_exists(substr(target, 0, last_slash(target)) + "/sealed-dialog") == 1 {
+        write(2, "[update] sealed-dialog was not changed; see the README to update it\n")
+    }
     println("{\"ok\":true,\"updated\":true,\"from\":" + json(local) + ",\"to\":" + json(info.version) + "}")
 }
 

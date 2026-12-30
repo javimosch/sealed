@@ -342,7 +342,6 @@ sys.exit(a.get("rc", 0))
 
     # ---- no telemetry; update, install ----
     rc, o, e = run("telemetry"); check("no telemetry command", rc == 80 and etype(e) == "invalid_args", e)
-    rc, _, e = run("update"); check("update w/o server", rc == 100 and etype(e) == "no_update_server", e)
     pre = tmp + "/bin"
     # update: a real swap from a local release server, then a rejected one
     import hashlib, functools, threading, http.server
@@ -367,6 +366,36 @@ sys.exit(a.get("rc", 0))
     check("update stdout is one JSON object", js(r.stdout).get("updated") is True, r.stdout)
     r = upd(); check("up to date", r.returncode == 0 and js(r.stdout).get("updated") is False, r.stdout + r.stderr)
     srv.shutdown()
+
+    # update with no configuration: GitHub releases, played by a fake curl (no network)
+    fake, gh = tmp + "/fakecurl", tmp + "/gh"; os.mkdir(fake); os.mkdir(gh)
+    open(fake + "/curl", "w").write("""#!/usr/bin/env python3
+import os, shutil, sys
+a = sys.argv[1:]; url = a[-1]; d = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+open(d + "/gh/log", "a").write(" ".join(a) + "\\n")
+base = "https://github.com/javimosch/sealed/releases/latest/download/"
+src = d + "/gh/" + url[len(base):]
+if not url.startswith(base) or not os.path.exists(src): sys.exit(22)
+if "-o" in a: shutil.copyfile(src, a[a.index("-o") + 1])
+else: sys.stdout.write(open(src).read())
+""")
+    os.chmod(fake + "/curl", 0o755)
+    def ghupd(*a):
+        return subprocess.run([tmp + "/gh-up/sealed", "update", *a], env=dict(ENV, PATH=fake + ":" + ENV["PATH"]), capture_output=True, text=True, timeout=30, start_new_session=True)
+    os.mkdir(tmp + "/gh-up"); shutil.copy2(BIN, tmp + "/gh-up/sealed")
+    old_bytes = open(BIN, "rb").read()
+    def untouched(): return open(tmp + "/gh-up/sealed", "rb").read() == old_bytes and sorted(os.listdir(tmp + "/gh-up")) == ["sealed"]
+    def sums(text): open(gh + "/SHA256SUMS", "w").write(text)
+    r = ghupd("--check"); check("releases unreachable", r.returncode == 100 and etype(r.stderr) == "update_unreachable" and untouched(), r.stderr)
+    open(gh + "/sealed", "wb").write(new)
+    for name, text in (("missing", full + "  sealed-dialog\n"), ("twice", (full + "  sealed\n") * 2), ("not hex", "z" * 64 + "  sealed\n"), ("short", full[:40] + "  sealed\n")):
+        sums(text); r = ghupd(); check("SHA256SUMS " + name, r.returncode == 100 and etype(r.stderr) == "update_rejected" and untouched(), r.stderr)
+    sums("0" * 64 + "  sealed\n"); r = ghupd(); check("release checksum mismatch", r.returncode == 100 and "mismatch" in r.stderr and untouched(), r.stderr)
+    sums("f" * 64 + "  sealed-dialog\n" + full + "  sealed\n")
+    r = ghupd("--check"); check("release --check", r.returncode == 5 and js(r.stdout)["to"] == full[:12] and untouched(), r.stdout + r.stderr)
+    r = ghupd(); check("release update", r.returncode == 0 and open(tmp + "/gh-up/sealed", "rb").read() == new and open(tmp + "/gh-up/sealed.bak", "rb").read() == old_bytes, r.stdout + r.stderr)
+    r = ghupd("--check"); check("release up to date", r.returncode == 0 and js(r.stdout)["updated"] is False, r.stdout + r.stderr)
+    check("curl ignores curlrc and stays on https", all(l.startswith("-q ") and "--proto-redir =https" in l for l in open(gh + "/log").read().splitlines()), open(gh + "/log").read())
 
     rc, o, e = run("install", "--prefix", pre); check("install", rc == 0 and os.access(pre + "/sealed", os.X_OK), o + e)
     rc, o, e = run("install", "--prefix", pre); check("install idempotent", rc == 0, e)

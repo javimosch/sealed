@@ -1,0 +1,58 @@
+name: release
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # ubuntu:22.04, pinned
+    container: ubuntu@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cp -r . /tmp/again
+          ./scripts/release-build.sh
+      - name: Build again elsewhere and compare
+        run: |
+          /tmp/again/scripts/release-build.sh
+          diff dist/SHA256SUMS /tmp/again/dist/SHA256SUMS
+      - name: Test the release binaries on glibc 2.35
+        run: |
+          apt-get install -y -q --no-install-recommends python3 xvfb xauth libxtst6 python3-gi gir1.2-gtk-3.0
+          cp dist/sealed dist/sealed-dialog .
+          python3 tests/test_sealed.py
+          xvfb-run -a -s "-screen 0 800x600x24" /usr/bin/python3 tests/test_dialog.py
+          xvfb-run -a -s "-screen 0 800x600x24" /usr/bin/python3 tests/test_window_e2e.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -q "v = \"$version\"" src/spec.src
+          (cd dist && sha256sum -c SHA256SUMS)
+          awk -v v="## $version " 'index($0, v) == 1 {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
+          test -s notes.md
+          printf '\nLinux x86_64, glibc 2.35 or later.\n' >> notes.md
+          gh release create "$GITHUB_REF_NAME" dist/sealed dist/sealed-dialog dist/SHA256SUMS \
+            --title "sealed $GITHUB_REF_NAME" --notes-file notes.md

@@ -3,6 +3,22 @@
 `sealed` is experimental, has had no independent security audit, and does not stop
 an agent that is deliberately trying to get a secret.
 
+## 0.3.3 — 2026-12-30
+
+### Added
+- Releases ship Linux x86_64 `sealed`, `sealed-dialog` and `SHA256SUMS`, built
+  reproducibly on Ubuntu 22.04 (glibc 2.35 or later).
+
+### Changed
+- `sealed update` works with no configuration: it updates from the latest GitHub
+  release, after verifying its checksum. `SEALED_SERVER` still overrides.
+- Updates take a lock, ignore `~/.curlrc`, and note that `sealed-dialog` was not
+  changed.
+
+### Upgrading
+Download this release once (see the README), then use `sealed update`. Restart the
+daemon afterwards.
+
 ## 0.3.2 — 2026-12-30
 
 ### Changed
