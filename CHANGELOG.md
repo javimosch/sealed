@@ -3,6 +3,13 @@
 `sealed` is experimental, has had no independent security audit, and does not stop
 an agent that is deliberately trying to get a secret.
 
+## 0.3.2 — 2026-12-30
+
+### Changed
+- The exit 90 error says that unlocking gives no token, why a new user or a copied
+  store has none, and what an agent should do.
+- `guide`, the README and a new `skills/sealed-usage` skill explain the same.
+
 ## 0.3.1 — 2026-11-27
 
 ### Changed

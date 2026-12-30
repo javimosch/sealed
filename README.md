@@ -76,6 +76,30 @@ record your typing. If you type your password into a
 window an agent opened, do not assume the agent cannot get it. Approvals and
 reveal have no dialog.
 
+## A second machine or a second user
+
+`sealed unlock` is not a token. It lets the daemon decrypt; `ls`, `put`, `exec`
+and `render` still need a token. Copying `sealed.db` does not copy
+`~/.sealed/token`, so on the new side these fail with exit 90,
+`missing, unknown or revoked token`.
+
+To run one command there with your own token, without saving it:
+
+```sh
+read -rs SEALED_TOKEN && export SEALED_TOKEN   # paste it, press Enter
+sealed put app/api-key
+unset SEALED_TOKEN
+```
+
+For an agent, create a narrow one while your token is set, and give it that:
+
+```sh
+sealed token create --kind agent --scope app/
+```
+
+Do not leave your own token in an account that agents run in: it covers every
+secret. The copy is a separate store and does not stay in step with the first.
+
 ## What it does not protect against
 
 `exec` and `render` run where the caller is, so the daemon sends **plaintext to the

@@ -1,6 +1,6 @@
 // spec: help-json, guide, feedback, update, install/uninstall, daemon.
 
-func app_version() (v) { v = "0.3.1" }
+func app_version() (v) { v = "0.3.2" }
 
 func help_json() (s) {
     s = "{\"version\":" + json(app_version()) + ",\"output\":\"json\",\"commands\":{" +
@@ -65,6 +65,7 @@ func guide_body() (g) {
         gotchas: []string{
             "exit 93 comes after the daemon checked that the name is free and in scope. Unlike request, put CAN replace a secret (after approval): if it exists when you check, use it, do not ask to replace it. A different daemon or SEALED_URL means a different store.",
             "headless unlock: unlock --dialog cannot work; a human runs sealed unlock in their own terminal on the daemon's machine, for example over their own SSH session. Needed again after every daemon restart.",
+            "unlock is not a token: it lets the daemon decrypt, but ls, put, exec and render still need a token. A new OS user or a copied sealed.db has no ~/.sealed/token (exit 90). A human can use theirs for one command without saving it: read -rs SEALED_TOKEN && export SEALED_TOKEN, run it, then unset SEALED_TOKEN",
             "WITHOUT SEALED_TOKEN or SEALED_TOKEN_FILE, sealed uses ~/.sealed/token, the human token that covers EVERY secret. An agent must set its own token; if it was given none, ask the human. A scoped token does not stop a same-user process from reading that file.",
             "feedback sends your message to a remote relay (FEEDBACK_RELAY, off to disable). Masking cannot catch a short plain-word secret: never put one in a message.",
             "SECURITY LIMIT: sealed prevents accidental disclosure. It is NOT a boundary against a hostile process running as your user: an agent token can obtain any in-scope value (render, exec with a command that transforms the value, or calling the daemon API directly). Scope tokens narrowly.",
