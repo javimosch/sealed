@@ -38,8 +38,8 @@ checkbox, unchecked by default; only the person at the window can tick it.
 - one window at a time; cancel or 3 minutes without an answer stores nothing (give
   the command a timeout of at least 4 minutes);
 - needs a desktop session and `sealed-dialog` (GTK 3) next to `sealed`; without
-  them it exits 93 (see below). Otherwise it exits 93 and suggests
-  `sealed put`. Multi-line values must come from a file.
+  them it exits 93 and suggests `sealed put` (see below). Multi-line values must
+  come from a file.
 
 This keeps the value out of the chat, **not out of the agent's reach**: the same
 token can use it with `exec`. A program on your desktop can fake such a window or
@@ -91,10 +91,13 @@ sealed put app/api-key
 unset SEALED_TOKEN
 ```
 
-For an agent, create a narrow one while your token is set, and give it that:
+For an agent, create a narrow token and give it that. Set your own token first
+and unset it afterwards:
 
 ```sh
+read -rs SEALED_TOKEN && export SEALED_TOKEN   # paste yours, press Enter
 sealed token create --kind agent --scope app/
+unset SEALED_TOKEN
 ```
 
 Do not leave your own token in an account that agents run in: it covers every

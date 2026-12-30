@@ -326,7 +326,7 @@ func dispatch_op(db, op, q, local) (r) {
     chain := token_chain(db, q.token)
     if len(chain) == 0 {
         audit(db, "", "", q.host, "", op, "not_authenticated")
-        r = fail_reply(90, "not_authenticated", "missing, unknown or revoked token", []string{"unlock opens the store but gives no token: ls, put, exec and render each need one", "set SEALED_TOKEN or SEALED_TOKEN_FILE; a new OS user or a copied sealed.db has no ~/.sealed/token", "agent: ask the human for a scoped token; do not look for the human token"})
+        r = fail_reply(90, "not_authenticated", "missing, unknown or revoked token", []string{"unlock opens the store but gives no token: ls, put, exec and render each need one", "set SEALED_TOKEN or SEALED_TOKEN_FILE; a new OS user or a copied sealed.db has no saved token", "agent: ask the human for a scoped token; do not look for the human token"})
         return
     }
     me := chain[0]
